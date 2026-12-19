@@ -35,6 +35,11 @@ th:first-child,td:first-child{text-align:left}
 td:nth-child(4){color:#6f9bff}td:nth-child(5){color:#3ccf8a}
 #empty{color:var(--dim);text-align:left;margin:8px 0}
 @media(max-width:520px){table{font-size:13px}th,td{padding:6px 3px}}
+#chart{height:200px;margin-bottom:16px;overflow:visible}
+#chart text{fill:var(--dim);font-size:12px}
+.legend{text-align:left;margin:0 0 8px;font-size:14px}
+.legend span{color:var(--ink);margin-right:14px}
+.legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;background:var(--c);vertical-align:middle;margin-right:6px}
 </style>
 </head>
 <body>
@@ -55,6 +60,10 @@ td:nth-child(4){color:#6f9bff}td:nth-child(5){color:#3ccf8a}
 <small>Chaque phase dure 15 secondes ; les 3 premières (montée en régime) ne comptent pas. Sur une connexion rapide, un test consomme plusieurs Go.</small>
 <h2>Derniers tests <button id="clear">Effacer</button></h2>
 <p id="empty">Aucun test pour l'instant.</p>
+<div id="chartbox" hidden>
+  <p class="legend"><span style="--c:var(--blue)">Réception</span><span style="--c:var(--green)">Envoi</span> en Mbit/s</p>
+  <svg id="chart" role="img" aria-label="Évolution des débits sur les derniers tests"></svg>
+</div>
 <table id="hist" hidden>
   <thead><tr><th>Date</th><th>Ping</th><th>Gigue</th><th>Réception</th><th>Envoi</th></tr></thead>
   <tbody></tbody>
@@ -174,6 +183,8 @@ function render() {
   const h = load();
   $('empty').hidden = h.length > 0;
   $('hist').hidden = !h.length;
+  $('chartbox').hidden = !h.length;
+  draw();
   const fmt = new Intl.DateTimeFormat('fr-FR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
   const tb = $('hist').tBodies[0];
   tb.replaceChildren(...h.map(r => {
@@ -184,6 +195,31 @@ function render() {
     return tr;
   }));
 }
+// Graphique : du plus ancien (gauche) au plus récent (droite), dessiné à la largeur réelle
+function draw() {
+  const svg = $('chart'), h = load().slice().reverse();
+  const W = svg.clientWidth, H = 200, L = 44, R = 8, T = 8, Bm = 24;
+  if (!W || !h.length) return;
+  const max = Math.max(...h.flatMap(r => [r.d, r.u])) * 1.1 || 1;
+  const step = Math.pow(10, Math.floor(Math.log10(max / 4)));
+  const tick = [1, 2, 5, 10].map(k => k * step).find(s => max / s <= 5);
+  const x = i => h.length < 2 ? (L + W - R) / 2 : L + i * (W - L - R) / (h.length - 1);
+  const y = v => T + (H - T - Bm) * (1 - v / max);
+  let g = '';
+  for (let v = 0; v <= max; v += tick)
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#252b36"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const fmt = new Intl.DateTimeFormat('fr-FR', {day: '2-digit', month: '2-digit'});
+  h.forEach((r, i) => { if (i === 0 || i === h.length - 1) g += `<text x="${x(i)}" y="${H - 4}" text-anchor="${h.length < 2 ? 'middle' : i ? 'end' : 'start'}">${fmt.format(r.t)}</text>`; });
+  for (const [k, c] of [['d', '#0a5cff'], ['u', '#00a05a']]) {
+    g += `<polyline fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" points="${h.map((r, i) => x(i) + ',' + y(r[k])).join(' ')}"/>`;
+    g += h.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[k])}" r="4" fill="${c}"><title>${Math.round(r[k])} Mbit/s</title></circle>`).join('');
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+}
+const ro = new ResizeObserver(draw);
+ro.observe($('chart'));
+
 $('clear').addEventListener('click', () => { save([]); render(); });
 render();
 
